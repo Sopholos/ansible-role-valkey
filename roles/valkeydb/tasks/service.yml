@@ -12,6 +12,14 @@
     - "{{ valkey_data_dir }}/{{service}}/sentinel"
     - "{{ valkey_log_dir }}"
 
+- name: ">> {{service}} << Directory creation"
+  file:
+    path: "{{item}}"
+    state: directory
+    owner: sentinel
+  with_items:
+    - "{{ valkey_config_dir }}/{{service}}/sentinel"
+
 - name: ">> {{service}} << Merge SSL crt and private key into one file for haproxy"
   shell: cat "{{ valkey_haproxy_crt_file }}" "{{ valkey_haproxy_key_file }}" > {{ valkey_haproxy_config_dir }}/{{ service }}/valkey.pem
   args:
@@ -52,6 +60,7 @@
   template: src=valkey.conf.j2 dest={{ valkey_config_dir }}/{{service}}/valkey.conf mode=0640 owner=nobody
   register: valkey_conf
   notify: restart valkey
+  when: valkey_service_valkey_deploy
 
 # Add configs
 - name: ">> {{service}} << Add users.acl"
@@ -59,17 +68,19 @@
   register: valkey_conf
   notify: restart valkey
   no_log: true
+  when: valkey_service_valkey_deploy
 
 - name: ">> {{service}} << Add sentinel.conf.j2"
-  template: src=sentinel.conf.j2 dest={{ valkey_config_dir }}/{{service}}/ mode=0660 owner=sentinel
+  template: src=sentinel.conf.j2 dest={{ valkey_config_dir }}/{{service}}/sentinel/ mode=0660 owner=sentinel
   register: sentinel_conf
+  when: valkey_service_sentinel_deploy
 
 # Sentinel uses sentinel.conf to write temporary configuration like id,
 # so it will be always different from Ansible version, that's why we use tmpl instead
 - name: ">> {{service}} << Copy sentinel.conf.j2 to sentinel.conf"
   copy:
-    src: "{{ valkey_config_dir }}/{{service}}/sentinel.conf.j2"
-    dest: "{{ valkey_config_dir }}/{{service}}/sentinel.conf"
+    src: "{{ valkey_config_dir }}/{{service}}/sentinel/sentinel.conf.j2"
+    dest: "{{ valkey_config_dir }}/{{service}}/sentinel/sentinel.conf"
     remote_src: yes
     owner: sentinel
     mode: 0660
@@ -97,22 +108,24 @@
       - "{{ valkey_data_dir }}/{{service}}/valkey:/data:rw"
       - "{{ valkey_log_dir }}:/valkey_log:rw"
   register: valkey_container
+  when: valkey_service_valkey_deploy
 
 - name: ">> {{service}} << Run sentinel container"
   docker_container:
     name: sentinel-{{service}}
     labels: {"name": "sentinel-{{service}}"}
     image: valkey/valkey:{{valkey_version}}
-    command: valkey-server /etc/sentinel.conf --sentinel
+    command: valkey-server /etc/sentinel/sentinel.conf --sentinel
     state: started
     restart_policy: always
     network_mode: host
     read_only: True
     user: 64446
     volumes:
-      - "{{ valkey_config_dir }}/{{service}}/sentinel.conf:/etc/sentinel.conf:rw"
+      - "{{ valkey_config_dir }}/{{service}}/sentinel:/etc/sentinel:rw"
       - "{{ valkey_data_dir }}/{{service}}/sentinel:/data:rw"
   register: sentinel_container
+  when: valkey_service_sentinel_deploy
 
 - name: ">> {{service}} << Run haproxy container"
   docker_container:
@@ -145,48 +158,51 @@
   when: "parent_subcluster_var is not defined"
 
 # Configure roles
-- name: ">> {{service}} << Figure out current master using local python script"
-  shell: /opt/cent/bin/redis-get-master.py --config {{ valkey_config_dir }}/{{ service }}/valkey.conf --srv1 {{ instances[cluster][subcluster]['srv1'] }} --srv2 {{ instances[cluster][subcluster]['srv2'] }} --srv3 {{ instances[cluster][subcluster]['srv3'] }}
-  register: current_master
-  changed_when: false
+- name: Configure roles
+  block:
+    - name: ">> {{service}} << Figure out current master using local python script"
+      shell: /opt/cent/bin/redis-get-master.py --config {{ valkey_config_dir }}/{{ service }}/valkey.conf --srv1 {{ instances[cluster][subcluster]['srv1'] }} --srv2 {{ instances[cluster][subcluster]['srv2'] }} --srv3 {{ instances[cluster][subcluster]['srv3'] }}
+      register: current_master
+      changed_when: false      
 
-- set_fact:
-    current_master: "{{ current_master.stdout }}"
-    current_master_ip: "{{ current_master.stdout }}"
+    - set_fact:
+        current_master: "{{ current_master.stdout }}"
+        current_master_ip: "{{ current_master.stdout }}"
 
-- set_fact:
-    current_master_ip: "{{ lookup('community.general.dig', current_master) }}"
+    - set_fact:
+        current_master_ip: "{{ lookup('community.general.dig', current_master) }}"
 
-- name: ">> {{service}} << Show master"
-  debug:
-    msg: "Current master is {{ current_master }}/{{ current_master_ip }}"
+    - name: ">> {{service}} << Show master"
+      debug:
+        msg: "Current master is {{ current_master }}/{{ current_master_ip }}"
 
-- name: ">> {{service}} << Check if node is configured as master/slave"
-  shell: |
-      /usr/bin/redis-cli -h localhost -p {{haproxy_valkey_local_port + services[cluster][subcluster][service]['port_offset']}} \
-                         -a {{secrets[cluster][subcluster][service]['password']}} info Replication | grep 'master_link_status:up\|role:master' || true
-  args:
-    executable: /bin/bash
-  register: valkey_role
-  changed_when: false
-  no_log: False
+    - name: ">> {{service}} << Check if node is configured as master/slave"
+      shell: |
+          /usr/bin/redis-cli -h localhost -p {{haproxy_valkey_local_port + services[cluster][subcluster][service]['port_offset']}} \
+                            -a {{secrets[cluster][subcluster][service]['password']}} info Replication | grep 'master_link_status:up\|role:master' || true
+      args:
+        executable: /bin/bash
+      register: valkey_role
+      changed_when: false
+      no_log: False
 
-- name: ">> {{ service }} << Configure default master instance"
-  command: |
-      /usr/bin/redis-cli -h localhost -p {{ haproxy_valkey_local_port + services[cluster][subcluster][service]['port_offset']}} \
-                         -a {{ secrets[cluster][subcluster][service]['password']}} slaveof no one
-  when:
-    - '(ansible_fqdn == current_master or __current_host == current_master or ansible_default_ipv4.address == current_master_ip) and ("master_link_status:up" != valkey_role.stdout)'
-    - '(ansible_fqdn == current_master or __current_host == current_master or ansible_default_ipv4.address == current_master_ip) and ("role:master" != valkey_role.stdout)'
-  no_log: False
+    - name: ">> {{ service }} << Configure default master instance"
+      command: |
+          /usr/bin/redis-cli -h localhost -p {{ haproxy_valkey_local_port + services[cluster][subcluster][service]['port_offset']}} \
+                            -a {{ secrets[cluster][subcluster][service]['password']}} slaveof no one
+      when:
+        - '(ansible_fqdn == current_master or __current_host == current_master or ansible_default_ipv4.address == current_master_ip) and ("master_link_status:up" != valkey_role.stdout)'
+        - '(ansible_fqdn == current_master or __current_host == current_master or ansible_default_ipv4.address == current_master_ip) and ("role:master" != valkey_role.stdout)'
+      no_log: False
 
-- name: ">> {{ service }} << Configure default slave instance"
-  command: |
-      /usr/bin/redis-cli -h localhost -p {{ haproxy_valkey_local_port + services[cluster][subcluster][service]['port_offset'] }} \
-                         -a {{ secrets[cluster][subcluster][service]['password']}} \
-                         slaveof {{ current_master }} \
-                         {{ haproxy_valkey_local_port + services[cluster][subcluster][service]['port_offset'] }}
-  when:
-    - 'ansible_fqdn != current_master and __current_host != current_master and ansible_default_ipv4.address != current_master_ip and ("master_link_status:up" != valkey_role.stdout)'
-    - 'ansible_fqdn != current_master and __current_host != current_master and ansible_default_ipv4.address != current_master_ip and ("role:master" != valkey_role.stdout)'
-  no_log: False
+    - name: ">> {{ service }} << Configure default slave instance"
+      command: |
+          /usr/bin/redis-cli -h localhost -p {{ haproxy_valkey_local_port + services[cluster][subcluster][service]['port_offset'] }} \
+                            -a {{ secrets[cluster][subcluster][service]['password']}} \
+                            slaveof {{ current_master }} \
+                            {{ haproxy_valkey_local_port + services[cluster][subcluster][service]['port_offset'] }}
+      when:
+        - 'ansible_fqdn != current_master and __current_host != current_master and ansible_default_ipv4.address != current_master_ip and ("master_link_status:up" != valkey_role.stdout)'
+        - 'ansible_fqdn != current_master and __current_host != current_master and ansible_default_ipv4.address != current_master_ip and ("role:master" != valkey_role.stdout)'
+      no_log: False
+  when: valkey_service_valkey_deploy

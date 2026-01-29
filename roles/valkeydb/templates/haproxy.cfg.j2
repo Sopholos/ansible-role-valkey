@@ -22,6 +22,19 @@ listen stats
     stats enable
     stats uri /
 
+{% set sub = instances[cluster][subcluster] %}
+
+{% set srv1 = sub['srv1'] %}
+{% set srv2 = sub['srv2'] %}
+{% set srv3 = sub['srv3'] %}
+
+{% set snt1 = sub.get('snt1', sub['srv1']) %}
+{% set snt2 = sub.get('snt2', sub['srv2']) %}
+{% set snt3 = sub.get('snt3', sub['srv3']) %}
+
+{% set valkey_srv_port = valkey_port + services[cluster][subcluster][service]['port_offset'] %}
+{% set sentinel_srv_port = sentinel_port + services[cluster][subcluster][service]['port_offset'] %}
+
 # Check 3 sentinels to see if they think srv1 is master
 backend srv1
     option tcp-check
@@ -31,11 +44,11 @@ backend srv1
     tcp-check send PING\r\n
     tcp-check expect string +PONG
     tcp-check send SENTINEL\ GET-PRIMARY-ADDR-BY-NAME\ default\r\n
-    tcp-check expect string {{ lookup('community.general.dig', instances[cluster][subcluster]['srv1']) }}\r
+    tcp-check expect string {{ lookup('community.general.dig', srv1) }}\r
 
-    server valkey1 {{instances[cluster][subcluster]['srv1']}}:{{valkey_port + services[cluster][subcluster][service]['port_offset']}} check addr {{instances[cluster][subcluster]['srv1']}} port {{sentinel_port + services[cluster][subcluster][service]['port_offset']}}
-    server valkey2 {{instances[cluster][subcluster]['srv1']}}:{{valkey_port + services[cluster][subcluster][service]['port_offset']}} check addr {{instances[cluster][subcluster]['srv2']}} port {{sentinel_port + services[cluster][subcluster][service]['port_offset']}}
-    server valkey3 {{instances[cluster][subcluster]['srv1']}}:{{valkey_port + services[cluster][subcluster][service]['port_offset']}} check addr {{instances[cluster][subcluster]['srv3']}} port {{sentinel_port + services[cluster][subcluster][service]['port_offset']}}
+    server valkey1 {{srv1}}:{{valkey_srv_port}} check addr {{snt1}} port {{sentinel_srv_port}}
+    server valkey2 {{srv1}}:{{valkey_srv_port}} check addr {{snt2}} port {{sentinel_srv_port}}
+    server valkey3 {{srv1}}:{{valkey_srv_port}} check addr {{snt3}} port {{sentinel_srv_port}}
 
 
 # Check 3 sentinels to see if they think srv2 is master
@@ -47,11 +60,11 @@ backend srv2
     tcp-check send PING\r\n
     tcp-check expect string +PONG
     tcp-check send SENTINEL\ GET-PRIMARY-ADDR-BY-NAME\ default\r\n
-    tcp-check expect string {{ lookup('community.general.dig', instances[cluster][subcluster]['srv2']) }}\r
+    tcp-check expect string {{ lookup('community.general.dig', srv2) }}\r
 
-    server valkey1 {{instances[cluster][subcluster]['srv2']}}:{{valkey_port + services[cluster][subcluster][service]['port_offset']}} check addr {{instances[cluster][subcluster]['srv1']}} port {{sentinel_port + services[cluster][subcluster][service]['port_offset']}}
-    server valkey2 {{instances[cluster][subcluster]['srv2']}}:{{valkey_port + services[cluster][subcluster][service]['port_offset']}} check addr {{instances[cluster][subcluster]['srv2']}} port {{sentinel_port + services[cluster][subcluster][service]['port_offset']}}
-    server valkey3 {{instances[cluster][subcluster]['srv2']}}:{{valkey_port + services[cluster][subcluster][service]['port_offset']}} check addr {{instances[cluster][subcluster]['srv3']}} port {{sentinel_port + services[cluster][subcluster][service]['port_offset']}}
+    server valkey1 {{srv2}}:{{valkey_srv_port}} check addr {{snt1}} port {{sentinel_srv_port}}
+    server valkey2 {{srv2}}:{{valkey_srv_port}} check addr {{snt2}} port {{sentinel_srv_port}}
+    server valkey3 {{srv2}}:{{valkey_srv_port}} check addr {{snt3}} port {{sentinel_srv_port}}
 
 
 # Check 3 sentinels to see if they think srv3 is master
@@ -63,11 +76,11 @@ backend srv3
     tcp-check send PING\r\n
     tcp-check expect string +PONG
     tcp-check send SENTINEL\ GET-PRIMARY-ADDR-BY-NAME\ default\r\n
-    tcp-check expect string {{ lookup('community.general.dig', instances[cluster][subcluster]['srv3']) }}\r
+    tcp-check expect string {{ lookup('community.general.dig', srv3) }}\r
 
-    server valkey1 {{instances[cluster][subcluster]['srv3']}}:{{valkey_port + services[cluster][subcluster][service]['port_offset']}} check addr {{instances[cluster][subcluster]['srv1']}} port {{sentinel_port + services[cluster][subcluster][service]['port_offset']}}
-    server valkey2 {{instances[cluster][subcluster]['srv3']}}:{{valkey_port + services[cluster][subcluster][service]['port_offset']}} check addr {{instances[cluster][subcluster]['srv2']}} port {{sentinel_port + services[cluster][subcluster][service]['port_offset']}}
-    server valkey3 {{instances[cluster][subcluster]['srv3']}}:{{valkey_port + services[cluster][subcluster][service]['port_offset']}} check addr {{instances[cluster][subcluster]['srv3']}} port {{sentinel_port + services[cluster][subcluster][service]['port_offset']}}
+    server valkey1 {{srv3}}:{{valkey_srv_port}} check addr {{snt1}} port {{sentinel_srv_port}}
+    server valkey2 {{srv3}}:{{valkey_srv_port}} check addr {{snt2}} port {{sentinel_srv_port}}
+    server valkey3 {{srv3}}:{{valkey_srv_port}} check addr {{snt3}} port {{sentinel_srv_port}}
 
 
 # Main Valkey frontend, always directed to master, with SSL bind only to private subnet address (used by application)
@@ -96,7 +109,7 @@ frontend ft_valkey_nonssl # [port 6379 + offset]
 backend bk_sentinel_local
     option tcp-check
     tcp-check connect
-    server sentinel_local 127.0.0.1:{{sentinel_port + services[cluster][subcluster][service]['port_offset']}} check inter 5s
+    server sentinel_local 127.0.0.1:{{sentinel_srv_port}} check inter 5s
 
 frontend ft_sentinel_ssl # [port 16379 + offset]
     bind *:{{haproxy_sentinel_ssl_port + services[cluster][subcluster][service]['port_offset']}} ssl crt /etc/valkey.pem
@@ -107,7 +120,7 @@ frontend ft_sentinel_ssl # [port 16379 + offset]
 backend bk_valkey_local
     option tcp-check
     tcp-check connect
-    server valkey_local 127.0.0.1:{{valkey_port + services[cluster][subcluster][service]['port_offset']}} check inter 5s
+    server valkey_local 127.0.0.1:{{valkey_srv_port}} check inter 5s
 
 
 # Direct NON-SSL connection to local Valkey (used by replica and sentinels)

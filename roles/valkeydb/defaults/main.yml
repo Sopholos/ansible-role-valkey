@@ -117,3 +117,6 @@ secrets:
   #   valkeydb-testsubcluster:
   #     default:
   #       password: testpass2
+
+valkey_service_valkey_deploy: true
+valkey_service_sentinel_deploy: true
