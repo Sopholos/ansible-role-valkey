@@ -20,10 +20,20 @@
   with_items:
     - "{{ valkey_config_dir }}/{{service}}/sentinel"
 
-- name: ">> {{service}} << Merge SSL crt and private key into one file for haproxy"
-  shell: cat "{{ valkey_haproxy_crt_file }}" "{{ valkey_haproxy_key_file }}" > {{ valkey_haproxy_config_dir }}/{{ service }}/valkey.pem
-  args:
-    creates: "{{ valkey_haproxy_config_dir }}/{{ service }}/valkey.pem"
+- name: ">> {{ service }} << Read remote SSL CRT and Private Key"
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop:
+    - "{{ valkey_haproxy_crt_file }}"
+    - "{{ valkey_haproxy_key_file }}"
+  register: remote_certs
+
+- name: ">> {{ service }} << Merge SSL crt and private key into one file for haproxy"
+  ansible.builtin.copy:
+    content: |
+      {{ remote_certs.results[0].content | b64decode }}
+      {{ remote_certs.results[1].content | b64decode }}
+    dest: "{{ valkey_haproxy_config_dir }}/{{ service }}/valkey.pem"
   notify: restart haproxy
 
 - name: ">> {{service}} << Set permissions"
@@ -163,7 +173,7 @@
     - name: ">> {{service}} << Figure out current master using local python script"
       shell: /opt/cent/bin/redis-get-master.py --config {{ valkey_config_dir }}/{{ service }}/valkey.conf --srv1 {{ instances[cluster][subcluster]['srv1'] }} --srv2 {{ instances[cluster][subcluster]['srv2'] }} --srv3 {{ instances[cluster][subcluster]['srv3'] }}
       register: current_master
-      changed_when: false      
+      changed_when: false
 
     - set_fact:
         current_master: "{{ current_master.stdout }}"
