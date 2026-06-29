@@ -1,11 +1,13 @@
 dir "/data"
 port {{sentinel_port + services[cluster][subcluster][service]['port_offset']}}
-requirepass {{secrets[cluster][subcluster][service]['password']}}
+requirepass {{secrets[cluster][subcluster][service]['sentinel_password']}}
 sentinel deny-scripts-reconfig yes
 sentinel monitor default {{instances[cluster][subcluster]['srv1']}} {{valkey_port + services[cluster][subcluster][service]['port_offset']}} 2
 sentinel down-after-milliseconds default 5000
 sentinel parallel-syncs default 2
+{% if secrets[cluster][subcluster][service]['password'] %}
 sentinel auth-pass default {{secrets[cluster][subcluster][service]['password']}}
+{% endif %}
 sentinel resolve-hostnames yes
 
 sentinel announce-ip {{ __current_host }}

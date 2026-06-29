@@ -39,7 +39,7 @@ listen stats
 backend srv1
     option tcp-check
     tcp-check connect
-    tcp-check send AUTH\ {{secrets[cluster][subcluster][service]['password']}}\r\n
+    tcp-check send AUTH\ {{secrets[cluster][subcluster][service]['sentinel_password']}}\r\n
     tcp-check expect string +OK
     tcp-check send PING\r\n
     tcp-check expect string +PONG
@@ -55,7 +55,7 @@ backend srv1
 backend srv2
     option tcp-check
     tcp-check connect
-    tcp-check send AUTH\ {{secrets[cluster][subcluster][service]['password']}}\r\n
+    tcp-check send AUTH\ {{secrets[cluster][subcluster][service]['sentinel_password']}}\r\n
     tcp-check expect string +OK
     tcp-check send PING\r\n
     tcp-check expect string +PONG
@@ -71,7 +71,7 @@ backend srv2
 backend srv3
     option tcp-check
     tcp-check connect
-    tcp-check send AUTH\ {{secrets[cluster][subcluster][service]['password']}}\r\n
+    tcp-check send AUTH\ {{secrets[cluster][subcluster][service]['sentinel_password']}}\r\n
     tcp-check expect string +OK
     tcp-check send PING\r\n
     tcp-check expect string +PONG

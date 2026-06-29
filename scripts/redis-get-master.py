@@ -13,6 +13,8 @@ def get_current_master(config, srv1, srv2, srv3):
         for line in conf.readlines():
             if 'requirepass' in line:
                 password = line.split(' ')[1].rstrip()
+            else:
+                password = ''
             if 'port' == line.split(' ')[0]:
                 sentinel_port = int(line.split(' ')[1]) - 20000
 

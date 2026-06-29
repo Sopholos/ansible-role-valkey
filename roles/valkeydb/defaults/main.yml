@@ -96,7 +96,8 @@ secrets:
   testcluster1:
     valkeydb-mytest:
       default:
-        password: testpass1        
+        password: testpass1
+        sentinel_password: testpass2
         users:
           - { login: user, password: pass }
 
@@ -108,15 +109,19 @@ secrets:
   #   valkeydb:
   #     default:
   #       password: testpass1
+  #       sentinel_password: testpass2
   #     testdb1:
   #       password: testpass2
+  #       sentinel_password: testpass2
   # testcluster3:
   #   valkeydb:
   #     default:
   #       password: testpass1
+  #       sentinel_password: testpass2
   #   valkeydb-testsubcluster:
   #     default:
   #       password: testpass2
+  #       sentinel_password: testpass2
 
 valkey_service_valkey_deploy: true
 valkey_service_sentinel_deploy: true

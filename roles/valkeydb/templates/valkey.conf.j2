@@ -1,7 +1,12 @@
 dir "/data"
 port {{valkey_port + services[cluster][subcluster][service]['port_offset']}}
+{% if secrets[cluster][subcluster][service]['password'] %}
 requirepass {{secrets[cluster][subcluster][service]['password']}}
 masterauth {{secrets[cluster][subcluster][service]['password']}}
+{% else %}
+requirepass ""
+masterauth ""
+{% endif %}
 
 aclfile /data/users.acl
 
